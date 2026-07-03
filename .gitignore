@@ -1,0 +1,38 @@
+# Keil 编译产物
+Output/
+Listing/
+*.o
+*.d
+*.crf
+*.htm
+*.lnp
+*.map
+*.dep
+*.axf
+*.hex
+*.bin
+*.elf
+*.lst
+*.iex
+*.build_log.htm
+*.sct
+
+# Keil 用户界面缓存（可重建）
+Project/**/*.uvguix.*
+Project/**/JLinkLog.txt
+Project/**/EventRecorderStub.scvd
+
+# IDE / 编辑器
+.vscode/
+.cache/
+*.code-workspace
+
+# clangd 工具链（体积大，本地生成）
+tools/clangd/
+compile_commands.json
+
+# 系统文件
+Thumbs.db
+Desktop.ini
+*.swp
+*~

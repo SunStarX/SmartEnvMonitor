@@ -1,0 +1,15 @@
+CompileFlags:
+  CompilationDatabase: .
+  Add:
+    - -std=c99
+    - --target=arm-none-eabi
+    - -mcpu=cortex-m3
+    - -mthumb
+    - -DSTM32F10X_HD
+    - -DUSE_STDPERIPH_DRIVER
+
+Diagnostics:
+  Suppress: "*"
+
+Index:
+  Background: Build

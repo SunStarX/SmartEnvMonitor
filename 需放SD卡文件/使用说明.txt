@@ -1,0 +1,24 @@
+【重要】白屏或无法显示时请按下面步骤操作：
+
+1. SD 卡格式化为 FAT32（≤32GB），先插卡再上电。
+
+2. 只复制本文件夹中的文件到 SD 卡根目录：
+   photo.jpg          ← 主图片（240×320 标准 JPG）
+   one_piece.jpg      ← 备用测试图（photo 失败时自动尝试）
+
+3. 不要复制以下文件到 SD 卡（会导致解码失败/白屏）：
+   _orig_1080x1350_wmkn_340459605335_0.jpg  （渐进式 JPG，不支持）
+   1080x1350_wmkn_340459605335_0.jpg
+   lebron_james.jpg
+
+4. 重新编译并烧录程序后复位开发板。
+
+5. 若仍失败，看屏幕红色错误提示：
+   Err1 = SD 卡根目录没有 photo.jpg
+   Err3 = JPG 文件损坏或格式不对
+   Err4 = 解码失败（可换 one_piece.jpg 测试）
+   Err5 = 渐进式 JPG，需用 Windows 画图/Photoshop 另存为标准 JPG
+
+6. 串口 115200 可查看详细日志。
+
+photo.jpg 已由原图居中裁剪为 240×320 标准 baseline JPEG。
