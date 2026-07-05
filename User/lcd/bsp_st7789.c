@@ -19,7 +19,7 @@
 
 /* 部分模组显存 Y 起点有偏移 (如 240x240 芯贴 320 高外壳), 异常时可改 */
 #define ST7789_X_OFFSET          0
-#define ST7789_Y_OFFSET          0
+#define ST7789_Y_OFFSET          20
 
 uint16_t LCD_X_LENGTH = ST7789_WIDTH;
 uint16_t LCD_Y_LENGTH = ST7789_HEIGHT;

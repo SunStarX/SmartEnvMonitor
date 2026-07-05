@@ -6,7 +6,6 @@
 #define AT_RESPONSE_SIZE   512
 
 static AtEngineState s_state = AT_STATE_IDLE;
-static AtEngineResult s_result = AT_ENGINE_IDLE;
 static const AtCmdStep *s_steps;
 static uint8_t s_step_count;
 static uint8_t s_step_index;
@@ -49,7 +48,6 @@ static uint8_t AT_Engine_ResponseMatched(const AtCmdStep *step)
 
 static void AT_Engine_Finish(AtEngineResult result)
 {
-	s_result = result;
 	s_last_result = result;
 	s_state = AT_STATE_IDLE;
 	s_steps = NULL;
@@ -89,7 +87,6 @@ static void AT_Engine_SendCurrentStep(void)
 void AT_Engine_Init(void)
 {
 	s_state = AT_STATE_IDLE;
-	s_result = AT_ENGINE_IDLE;
 	s_steps = NULL;
 	s_step_count = 0;
 	s_step_index = 0;
@@ -104,7 +101,6 @@ void AT_Engine_Abort(void)
 	s_done_fn = NULL;
 	s_steps = NULL;
 	s_state = AT_STATE_IDLE;
-	s_result = AT_ENGINE_IDLE;
 }
 
 uint8_t AT_Engine_IsIdle(void)
@@ -161,7 +157,6 @@ void AT_Engine_RunScript(const AtCmdStep *steps, uint8_t step_count, AtEngineDon
 	s_retry_count = 0;
 	s_extend_count = 0;
 	s_done_fn = done_fn;
-	s_result = AT_ENGINE_BUSY;
 	AT_Engine_SendCurrentStep();
 }
 

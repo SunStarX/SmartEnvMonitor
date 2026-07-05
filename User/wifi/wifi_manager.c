@@ -7,7 +7,10 @@
 
 static WiFiState s_wifi_state = WIFI_STATE_BOOT;
 static BeijingTime s_beijing_time;
+static WiFiWeatherInfo s_weather_info;
 static uint32_t s_next_resync_ms;
+static uint32_t s_weather_next_ms;
+static uint8_t s_weather_pending;
 static uint32_t s_last_second_ms;
 static uint32_t s_boot_ready_ms;
 static char s_status_text[32];
@@ -43,6 +46,28 @@ static const char HTTP_REQ_BAIDU[] =
 	"Host: quanxi.baidu.com\r\n"
 	"User-Agent: Mozilla/5.0\r\n"
 	"Connection: close\r\n\r\n";
+static const char HTTP_REQ_WEATHER[] =
+	"GET /v1/forecast?latitude=22.6841&longitude=113.9439"
+	"&timezone=Asia%2FShanghai"
+	"&current=temperature_2m,relative_humidity_2m,weather_code,"
+	"apparent_temperature,wind_speed_10m"
+	"&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset HTTP/1.1\r\n"
+	"Host: api.open-meteo.com\r\n"
+	"User-Agent: Mozilla/5.0\r\n"
+	"Connection: close\r\n\r\n";
+static const char HTTP_REQ_AQI[] =
+	"GET /v1/air-quality?latitude=22.6841&longitude=113.9439"
+	"&timezone=Asia%2FShanghai&current=us_aqi,pm2_5 HTTP/1.1\r\n"
+	"Host: air-quality-api.open-meteo.com\r\n"
+	"User-Agent: Mozilla/5.0\r\n"
+	"Connection: close\r\n\r\n";
+
+typedef enum
+{
+	HTTP_JOB_TIME = 0,
+	HTTP_JOB_WEATHER,
+	HTTP_JOB_AQI
+} HttpJob_t;
 
 typedef struct
 {
@@ -58,6 +83,20 @@ static const HttpTimeSite_t s_http_sites[] =
 	{ "www.baidu.com",     HTTP_REQ_BAIDU_ROOT, (uint16_t)(sizeof(HTTP_REQ_BAIDU_ROOT) - 1U) }
 };
 
+static const HttpTimeSite_t s_weather_site =
+{
+	"api.open-meteo.com",
+	HTTP_REQ_WEATHER,
+	(uint16_t)(sizeof(HTTP_REQ_WEATHER) - 1U)
+};
+
+static const HttpTimeSite_t s_aqi_site =
+{
+	"air-quality-api.open-meteo.com",
+	HTTP_REQ_AQI,
+	(uint16_t)(sizeof(HTTP_REQ_AQI) - 1U)
+};
+
 typedef enum
 {
 	HTTP_ST_MUX = 0,
@@ -70,6 +109,7 @@ typedef enum
 } HttpTimeStep_t;
 
 static HttpTimeStep_t s_http_step;
+static HttpJob_t s_http_job;
 static uint8_t s_http_site_idx;
 static uint8_t s_http_retry;
 static uint8_t s_http_busy;
@@ -78,7 +118,26 @@ static uint32_t s_http_last_rx_total;
 static char s_http_cipstart[80];
 static char s_http_cipsend[24];
 
-static void WiFiTime_HttpStart(void);
+#define WIFI_HTTP_LOG_CHUNK   384U
+#define WIFI_HTTP_PAYLOAD_BUF 1536U
+
+static char s_http_resp_snap[ESP8266_RX_BUF_SIZE];
+static char s_http_stream[ESP8266_RX_BUF_SIZE];
+static char s_http_payload[WIFI_HTTP_PAYLOAD_BUF];
+static uint16_t s_http_resp_len;
+
+static void WiFiHttp_KeepResponse(const char *snap);
+static void WiFiHttp_LogRaw(const char *tag, const char *snap);
+static uint16_t WiFiHttp_CleanStream(const char *snap, char *out, uint16_t out_sz);
+static uint8_t WiFiHttp_IsChunked(const char *stream);
+static uint16_t WiFiHttp_CopyPayload(const char *snap, char *out, uint16_t out_sz);
+static uint32_t WiFiHttp_IdleMs(HttpJob_t job);
+static void WiFiWeather_LogParsed(void);
+static void WiFiAqi_LogParsed(void);
+static void WiFiWeather_HttpStart(void);
+static void WiFiAqi_HttpChainStart(void);
+static void WiFiAqi_Parse(const char *response);
+static uint8_t WiFiAqi_HttpResponseReady(const char *snap);
 static void WiFiTime_HttpProcess(void);
 static void WiFiTime_HttpFinish(uint8_t ok);
 static void WiFiTime_HttpAtSend(const char *cmd);
@@ -86,6 +145,266 @@ static void WiFiTime_HttpSendSiteStart(void);
 static void WiFiTime_HttpFailStep(void);
 static void WiFiTime_HttpTryNextSite(void);
 static void WiFiTime_ApplyUnixUtc(uint32_t unix_sec);
+static const HttpTimeSite_t *WiFiHttp_CurrentSite(void);
+
+static void WiFiHttp_KeepResponse(const char *snap)
+{
+	uint16_t n;
+
+	if (snap == NULL)
+	{
+		s_http_resp_len = 0U;
+		return;
+	}
+
+	n = (uint16_t)strlen(snap);
+	if (n >= ESP8266_RX_BUF_SIZE)
+		n = ESP8266_RX_BUF_SIZE - 1U;
+	memcpy(s_http_resp_snap, snap, n);
+	s_http_resp_snap[n] = '\0';
+	s_http_resp_len = n;
+}
+
+static void WiFiHttp_LogSection(const char *title, const char *data)
+{
+	uint16_t len;
+	uint16_t i;
+
+	if (data == NULL || data[0] == '\0')
+	{
+		printf("%s (empty)\r\n", title);
+		return;
+	}
+
+	len = (uint16_t)strlen(data);
+	printf("%s (%u bytes)\r\n", title, (unsigned)len);
+	for (i = 0; i < len; i += WIFI_HTTP_LOG_CHUNK)
+	{
+		uint16_t n = len - i;
+
+		if (n > WIFI_HTTP_LOG_CHUNK)
+			n = WIFI_HTTP_LOG_CHUNK;
+		printf("%.*s", (int)n, data + i);
+	}
+	printf("\r\n");
+}
+
+static void WiFiHttp_LogRaw(const char *tag, const char *snap)
+{
+	if (tag == NULL)
+		tag = "unknown";
+
+	printf("======== HTTP %s RX begin ========\r\n", tag);
+	if (snap == NULL || snap[0] == '\0')
+	{
+		printf("(empty)\r\n");
+		printf("======== HTTP %s RX end ========\r\n", tag);
+		return;
+	}
+
+	WiFiHttp_LogSection("RAW", snap);
+
+	if (WiFiHttp_CleanStream(snap, s_http_stream, sizeof(s_http_stream)) > 0U)
+		WiFiHttp_LogSection("STREAM", s_http_stream);
+
+	if (WiFiHttp_CopyPayload(snap, s_http_payload, sizeof(s_http_payload)) > 0U)
+		WiFiHttp_LogSection("JSON", s_http_payload);
+
+	printf("======== HTTP %s RX end ========\r\n", tag);
+}
+
+static const char *WiFiHttp_IpdPayload(const char *ipd)
+{
+	const char *p;
+
+	if (ipd == NULL || strncmp(ipd, "+IPD,", 5) != 0)
+		return NULL;
+
+	p = ipd + 5;
+	while (*p >= '0' && *p <= '9')
+		p++;
+	if (*p == ',')
+	{
+		p++;
+		while (*p >= '0' && *p <= '9')
+			p++;
+	}
+	if (*p != ':')
+		return NULL;
+
+	return p + 1;
+}
+
+static uint16_t WiFiHttp_CleanStream(const char *snap, char *out, uint16_t out_sz)
+{
+	const char *p;
+	const char *snap_end;
+	uint16_t n;
+
+	if (snap == NULL || out == NULL || out_sz < 2U)
+		return 0U;
+
+	out[0] = '\0';
+	if (snap[0] == '\0')
+		return 0U;
+
+	snap_end = snap + strlen(snap);
+	p = snap;
+	n = 0U;
+
+	while (p < snap_end)
+	{
+		const char *ipd = strstr(p, "+IPD,");
+		const char *payload;
+		const char *next;
+		const char *term;
+		uint16_t copy_len;
+
+		if (ipd == NULL || ipd >= snap_end)
+			break;
+
+		payload = WiFiHttp_IpdPayload(ipd);
+		if (payload == NULL)
+		{
+			p = ipd + 5U;
+			continue;
+		}
+
+		next = strstr(payload, "+IPD,");
+		term = strstr(payload, "CLOSED");
+		if (next != NULL && (term == NULL || next < term))
+			copy_len = (uint16_t)(next - payload);
+		else if (term != NULL)
+		{
+			copy_len = (uint16_t)(term - payload);
+			while (copy_len > 0U
+				&& (payload[copy_len - 1U] == '\r' || payload[copy_len - 1U] == '\n'))
+				copy_len--;
+		}
+		else
+			copy_len = (uint16_t)(snap_end - payload);
+
+		if (copy_len > 0U)
+		{
+			if (n + copy_len >= out_sz)
+				copy_len = out_sz - n - 1U;
+			memcpy(out + n, payload, copy_len);
+			n = (uint16_t)(n + copy_len);
+			out[n] = '\0';
+		}
+
+		p = (next != NULL) ? next : snap_end;
+	}
+
+	if (n == 0U && strstr(snap, "HTTP/1.") != NULL)
+	{
+		const char *term = strstr(snap, "CLOSED");
+		uint16_t copy_len;
+
+		copy_len = (term != NULL) ? (uint16_t)(term - snap) : (uint16_t)(snap_end - snap);
+		if (copy_len >= out_sz)
+			copy_len = out_sz - 1U;
+		memcpy(out, snap, copy_len);
+		out[copy_len] = '\0';
+		return copy_len;
+	}
+
+	return n;
+}
+
+static uint8_t WiFiHttp_IsChunked(const char *stream)
+{
+	if (stream == NULL)
+		return 0U;
+	return (strstr(stream, "Transfer-Encoding: chunked") != NULL) ? 1U : 0U;
+}
+
+static uint16_t WiFiHttp_DecodeChunked(const char *body, const char *stream_end,
+	char *out, uint16_t out_sz)
+{
+	const char *p;
+	uint16_t n;
+
+	p = body;
+	n = 0U;
+	while (p != NULL && p < stream_end && *p != '\0' && n + 1U < out_sz)
+	{
+		char *endptr;
+		unsigned long csz;
+		const char *line_end;
+
+		line_end = strstr(p, "\r\n");
+		if (line_end == NULL || line_end >= stream_end)
+			break;
+
+		csz = strtoul(p, &endptr, 16);
+		if (endptr == p)
+			break;
+		if (csz == 0UL)
+			break;
+
+		p = line_end + 2;
+		if (p + csz > stream_end)
+			break;
+
+		if (csz > (unsigned long)(out_sz - n - 1U))
+			csz = (unsigned long)(out_sz - n - 1U);
+
+		memcpy(out + n, p, (size_t)csz);
+		n = (uint16_t)(n + csz);
+		p += csz;
+		if (p + 2U <= stream_end && p[0] == '\r' && p[1] == '\n')
+			p += 2;
+	}
+	out[n] = '\0';
+	return n;
+}
+
+static uint16_t WiFiHttp_CopyPayload(const char *snap, char *out, uint16_t out_sz)
+{
+	const char *body;
+	const char *stream_end;
+	uint16_t slen;
+
+	if (snap == NULL || out == NULL || out_sz < 2U)
+		return 0U;
+
+	out[0] = '\0';
+	slen = WiFiHttp_CleanStream(snap, s_http_stream, sizeof(s_http_stream));
+	if (slen == 0U)
+		return 0U;
+
+	stream_end = s_http_stream + slen;
+	body = strstr(s_http_stream, "\r\n\r\n");
+	if (body == NULL)
+		return 0U;
+	body += 4;
+
+	if (WiFiHttp_IsChunked(s_http_stream))
+		return WiFiHttp_DecodeChunked(body, stream_end, out, out_sz);
+
+	if ((uint16_t)(stream_end - body) >= out_sz)
+	{
+		memcpy(out, body, out_sz - 1U);
+		out[out_sz - 1U] = '\0';
+		return out_sz - 1U;
+	}
+
+	memcpy(out, body, (size_t)(stream_end - body));
+	out[stream_end - body] = '\0';
+	return (uint16_t)(stream_end - body);
+}
+
+static uint32_t WiFiHttp_IdleMs(HttpJob_t job)
+{
+	if (job == HTTP_JOB_TIME)
+		return 3000U;
+	if (job == HTTP_JOB_AQI)
+		return 12000U;
+	return 8000U;
+}
+
+static void WiFiTime_HttpStart(void);
 
 static const char *WiFi_AbbrevCmd(const char *cmd)
 {
@@ -321,7 +640,284 @@ static void WiFiTime_ParseWorldTimeApi(const char *response)
 	s_last_second_ms = BSP_GetTickMs();
 }
 
-static uint8_t WiFiTime_HttpResponseReady(const char *snap);
+static uint8_t WiFiWeather_IsPlausible(void)
+{
+	if (!s_weather_info.valid)
+		return 0U;
+	if (s_weather_info.temp < -20 || s_weather_info.temp > 55)
+		return 0U;
+	if (s_weather_info.humi > 100U)
+		return 0U;
+	return 1U;
+}
+
+static void WiFiWeather_LogParsed(void)
+{
+	printf("Parse wx: valid=%u temp=%dC humi=%u%% code=%u\r\n",
+		(unsigned)s_weather_info.valid,
+		(int)s_weather_info.temp,
+		(unsigned)s_weather_info.humi,
+		(unsigned)s_weather_info.code);
+
+	if (s_weather_info.apparent_valid)
+		printf("Parse wx: feel=%dC\r\n", (int)s_weather_info.apparent);
+	else
+		printf("Parse wx: feel=--\r\n");
+
+	if (s_weather_info.wind_valid)
+		printf("Parse wx: wind=%u.%u km/h\r\n",
+			(unsigned)(s_weather_info.wind_x10 / 10U),
+			(unsigned)(s_weather_info.wind_x10 % 10U));
+	else
+		printf("Parse wx: wind=--\r\n");
+
+	if (s_weather_info.temp_range_valid)
+		printf("Parse wx: hi=%dC lo=%dC\r\n",
+			(int)s_weather_info.temp_max, (int)s_weather_info.temp_min);
+	else
+		printf("Parse wx: hi/lo=--\r\n");
+
+	if (s_weather_info.sun_valid)
+		printf("Parse wx: sun=%02u:%02u-%02u:%02u\r\n",
+			(unsigned)s_weather_info.sun_rise_h, (unsigned)s_weather_info.sun_rise_m,
+			(unsigned)s_weather_info.sun_set_h, (unsigned)s_weather_info.sun_set_m);
+	else
+		printf("Parse wx: sun=--\r\n");
+}
+
+static void WiFiAqi_LogParsed(void)
+{
+	if (s_weather_info.aqi_valid)
+		printf("Parse aqi: AQI=%u\r\n", (unsigned)s_weather_info.aqi);
+	else
+		printf("Parse aqi: AQI=--\r\n");
+
+	if (s_weather_info.pm25_valid)
+		printf("Parse aqi: PM2.5=%u\r\n", (unsigned)s_weather_info.pm25);
+	else
+		printf("Parse aqi: PM2.5=--\r\n");
+}
+
+static const char *WiFiJson_ValueAfter(const char *block, const char *key)
+{
+	const char *p;
+	size_t key_len;
+
+	if (block == NULL || key == NULL)
+		return NULL;
+
+	key_len = strlen(key);
+	p = strstr(block, key);
+	if (p == NULL)
+		return NULL;
+
+	p += key_len;
+	if (*p != ':')
+		return NULL;
+
+	return p + 1;
+}
+
+static int8_t WiFiWeather_RoundTemp(float temp_f)
+{
+	return (int8_t)(temp_f + (temp_f >= 0.0f ? 0.5f : -0.5f));
+}
+
+static uint8_t WiFiJson_ParseFirstFloat(const char *block, const char *key, float *out)
+{
+	const char *p;
+
+	if (block == NULL || key == NULL || out == NULL)
+		return 0U;
+
+	p = WiFiJson_ValueAfter(block, key);
+	if (p == NULL)
+		return 0U;
+	if (sscanf(p, "[%f", out) == 1 || sscanf(p, "%f", out) == 1)
+		return 1U;
+	return 0U;
+}
+
+static void WiFiWeather_ParseDaily(const char *response)
+{
+	const char *daily;
+	float max_f;
+	float min_f;
+	const char *p;
+	unsigned rise_h;
+	unsigned rise_m;
+	unsigned set_h;
+	unsigned set_m;
+
+	s_weather_info.temp_range_valid = 0U;
+	s_weather_info.sun_valid = 0U;
+
+	daily = strstr(response, "\"daily\":");
+	if (daily == NULL)
+		return;
+
+	if (WiFiJson_ParseFirstFloat(daily, "\"temperature_2m_max\"", &max_f)
+		&& WiFiJson_ParseFirstFloat(daily, "\"temperature_2m_min\"", &min_f))
+	{
+		s_weather_info.temp_max = WiFiWeather_RoundTemp(max_f);
+		s_weather_info.temp_min = WiFiWeather_RoundTemp(min_f);
+		s_weather_info.temp_range_valid = 1U;
+	}
+
+	p = WiFiJson_ValueAfter(daily, "\"sunrise\"");
+	if (p != NULL
+		&& sscanf(p, "[\"%*4u-%*2u-%*2uT%2u:%2u", &rise_h, &rise_m) == 2)
+	{
+		s_weather_info.sun_rise_h = (uint8_t)rise_h;
+		s_weather_info.sun_rise_m = (uint8_t)rise_m;
+		p = WiFiJson_ValueAfter(daily, "\"sunset\"");
+		if (p != NULL
+			&& sscanf(p, "[\"%*4u-%*2u-%*2uT%2u:%2u", &set_h, &set_m) == 2)
+		{
+			s_weather_info.sun_set_h = (uint8_t)set_h;
+			s_weather_info.sun_set_m = (uint8_t)set_m;
+			s_weather_info.sun_valid = 1U;
+		}
+	}
+}
+
+static void WiFiWeather_Parse(const char *response)
+{
+	const char *cur;
+	const char *p;
+	float temp_f;
+	float apparent_f;
+	float wind_f;
+	int humi;
+	int code;
+	uint8_t got_temp;
+	uint8_t got_code;
+
+	s_weather_info.valid = 0U;
+	s_weather_info.apparent_valid = 0U;
+	s_weather_info.wind_valid = 0U;
+	got_temp = 0U;
+	got_code = 0U;
+
+	if (WiFiHttp_CopyPayload(response, s_http_payload, sizeof(s_http_payload)) == 0U)
+	{
+		printf("Parse wx: payload empty\r\n");
+		return;
+	}
+
+	cur = strstr(s_http_payload, "\"current\":");
+	if (cur == NULL)
+	{
+		printf("Parse wx: no current block\r\n");
+		return;
+	}
+
+	p = WiFiJson_ValueAfter(cur, "\"temperature_2m\"");
+	if (p != NULL && sscanf(p, "%f", &temp_f) == 1)
+	{
+		s_weather_info.temp = WiFiWeather_RoundTemp(temp_f);
+		got_temp = 1U;
+	}
+
+	p = WiFiJson_ValueAfter(cur, "\"relative_humidity_2m\"");
+	if (p != NULL && sscanf(p, "%d", &humi) == 1)
+		s_weather_info.humi = (uint8_t)humi;
+
+	p = WiFiJson_ValueAfter(cur, "\"weather_code\"");
+	if (p != NULL && sscanf(p, "%d", &code) == 1)
+	{
+		s_weather_info.code = (uint8_t)code;
+		got_code = 1U;
+	}
+
+	p = WiFiJson_ValueAfter(cur, "\"apparent_temperature\"");
+	if (p != NULL && sscanf(p, "%f", &apparent_f) == 1)
+	{
+		s_weather_info.apparent = WiFiWeather_RoundTemp(apparent_f);
+		s_weather_info.apparent_valid = 1U;
+	}
+
+	p = WiFiJson_ValueAfter(cur, "\"wind_speed_10m\"");
+	if (p != NULL && sscanf(p, "%f", &wind_f) == 1 && wind_f >= 0.0f)
+	{
+		s_weather_info.wind_x10 = (uint16_t)(wind_f * 10.0f + 0.5f);
+		s_weather_info.wind_valid = 1U;
+	}
+
+	if (got_temp && got_code)
+		s_weather_info.valid = 1U;
+
+	WiFiWeather_ParseDaily(s_http_payload);
+	WiFiWeather_LogParsed();
+}
+
+static void WiFiAqi_Parse(const char *response)
+{
+	const char *cur;
+	const char *p;
+	int aqi;
+	float pm25_f;
+
+	s_weather_info.aqi_valid = 0U;
+	s_weather_info.pm25_valid = 0U;
+
+	if (WiFiHttp_CopyPayload(response, s_http_payload, sizeof(s_http_payload)) == 0U)
+	{
+		printf("Parse aqi: payload empty\r\n");
+		return;
+	}
+
+	cur = strstr(s_http_payload, "\"current\":");
+	if (cur == NULL)
+	{
+		printf("Parse aqi: no current block\r\n");
+		return;
+	}
+
+	p = WiFiJson_ValueAfter(cur, "\"us_aqi\"");
+	if (p != NULL && sscanf(p, "%d", &aqi) == 1 && aqi >= 0 && aqi <= 500)
+	{
+		s_weather_info.aqi = (uint16_t)aqi;
+		s_weather_info.aqi_valid = 1U;
+	}
+
+	p = WiFiJson_ValueAfter(cur, "\"pm2_5\"");
+	if (p != NULL && sscanf(p, "%f", &pm25_f) == 1 && pm25_f >= 0.0f)
+	{
+		s_weather_info.pm25 = (uint16_t)(pm25_f + 0.5f);
+		s_weather_info.pm25_valid = 1U;
+	}
+
+	WiFiAqi_LogParsed();
+}
+
+static uint8_t WiFiAqi_HttpResponseReady(const char *snap)
+{
+	if (WiFiHttp_CopyPayload(snap, s_http_payload, sizeof(s_http_payload)) == 0U)
+		return 0U;
+	if (strstr(s_http_payload, "\"current\":") == NULL)
+		return 0U;
+	if (strstr(s_http_payload, "\"us_aqi\":") == NULL)
+		return 0U;
+	if (strstr(s_http_payload, "\"pm2_5\":") == NULL)
+		return 0U;
+	return 1U;
+}
+
+static uint8_t WiFiWeather_HttpResponseReady(const char *snap)
+{
+	if (WiFiHttp_CopyPayload(snap, s_http_payload, sizeof(s_http_payload)) == 0U)
+		return 0U;
+	if (strstr(s_http_payload, "\"current\":") == NULL)
+		return 0U;
+	if (strstr(s_http_payload, "\"temperature_2m\":") == NULL)
+		return 0U;
+	if (strstr(s_http_payload, "\"weather_code\":") == NULL)
+		return 0U;
+	if (strstr(s_http_payload, "\"daily\":") == NULL)
+		return 0U;
+	return 1U;
+}
 
 static uint8_t WiFiTime_HttpResponseReady(const char *snap)
 {
@@ -392,6 +988,12 @@ static void WiFiTime_HttpTryNextSite(void)
 {
 	uint8_t site_count;
 
+	if (s_http_job == HTTP_JOB_WEATHER || s_http_job == HTTP_JOB_AQI)
+	{
+		WiFiTime_HttpFailStep();
+		return;
+	}
+
 	site_count = (uint8_t)(sizeof(s_http_sites) / sizeof(s_http_sites[0]));
 	if (s_http_site_idx + 1U < site_count)
 	{
@@ -413,17 +1015,28 @@ static void WiFiTime_HttpAtSend(const char *cmd)
 	ESP8266_SendString("\r\n");
 }
 
+static const HttpTimeSite_t *WiFiHttp_CurrentSite(void)
+{
+	if (s_http_job == HTTP_JOB_WEATHER)
+		return &s_weather_site;
+	if (s_http_job == HTTP_JOB_AQI)
+		return &s_aqi_site;
+	if (s_http_site_idx >= (uint8_t)(sizeof(s_http_sites) / sizeof(s_http_sites[0])))
+		return NULL;
+	return &s_http_sites[s_http_site_idx];
+}
+
 static void WiFiTime_HttpSendSiteStart(void)
 {
 	const HttpTimeSite_t *site;
 
-	if (s_http_site_idx >= (uint8_t)(sizeof(s_http_sites) / sizeof(s_http_sites[0])))
+	site = WiFiHttp_CurrentSite();
+	if (site == NULL)
 	{
 		WiFiTime_HttpFinish(0);
 		return;
 	}
 
-	site = &s_http_sites[s_http_site_idx];
 	snprintf(s_http_cipstart, sizeof(s_http_cipstart),
 		"AT+CIPSTART=\"TCP\",\"%s\",80", site->host);
 	snprintf(s_http_cipsend, sizeof(s_http_cipsend),
@@ -433,7 +1046,9 @@ static void WiFiTime_HttpSendSiteStart(void)
 	WiFiTime_HttpAtSend(s_http_cipstart);
 	s_http_step = HTTP_ST_CIPSTART;
 	s_http_deadline = BSP_GetTickMs() + 20000U;
-	printf("HTTP time: %s\r\n", site->host);
+	printf("HTTP %s: %s\r\n",
+		(s_http_job == HTTP_JOB_WEATHER) ? "weather" :
+		(s_http_job == HTTP_JOB_AQI) ? "aqi" : "time", site->host);
 }
 
 static void WiFiTime_PrintSynced(const char *via)
@@ -454,8 +1069,136 @@ static void WiFiTime_PrintSynced(const char *via)
 static void WiFiTime_HttpFinish(uint8_t ok)
 {
 	char snap[ESP8266_RX_BUF_SIZE];
+	const char *log_snap;
+	const char *tag;
+	const HttpTimeSite_t *site;
+	uint32_t now;
 
+	now = BSP_GetTickMs();
 	s_http_busy = 0;
+
+	if (s_http_resp_len > 0U)
+		log_snap = s_http_resp_snap;
+	else
+	{
+		ESP8266_RxSnapshot(snap, sizeof(snap));
+		log_snap = snap;
+	}
+
+	if (s_http_job == HTTP_JOB_WEATHER || s_http_job == HTTP_JOB_AQI)
+	{
+		if (s_http_job == HTTP_JOB_AQI)
+			WiFiHttp_LogRaw("aqi", log_snap);
+		else
+			WiFiHttp_LogRaw("weather", log_snap);
+		s_http_resp_len = 0U;
+
+		if (ok && WiFiWeather_IsPlausible())
+		{
+			if (s_weather_info.aqi_valid && s_weather_info.pm25_valid)
+			{
+				printf("Weather Shiyan: %dC %u%% hi/lo=%d/%d feel=%d wind=%u.%u"
+					" AQI=%u PM2.5=%u code=%u\r\n",
+					(int)s_weather_info.temp,
+					(unsigned)s_weather_info.humi,
+					(int)s_weather_info.temp_max,
+					(int)s_weather_info.temp_min,
+					s_weather_info.apparent_valid ? (int)s_weather_info.apparent : (int)s_weather_info.temp,
+					(unsigned)(s_weather_info.wind_x10 / 10U),
+					(unsigned)(s_weather_info.wind_x10 % 10U),
+					(unsigned)s_weather_info.aqi,
+					(unsigned)s_weather_info.pm25,
+					(unsigned)s_weather_info.code);
+			}
+			else if (s_weather_info.aqi_valid)
+			{
+				printf("Weather Shiyan: %dC %u%% hi/lo=%d/%d feel=%d wind=%u.%u"
+					" AQI=%u code=%u\r\n",
+					(int)s_weather_info.temp,
+					(unsigned)s_weather_info.humi,
+					(int)s_weather_info.temp_max,
+					(int)s_weather_info.temp_min,
+					s_weather_info.apparent_valid ? (int)s_weather_info.apparent : (int)s_weather_info.temp,
+					(unsigned)(s_weather_info.wind_x10 / 10U),
+					(unsigned)(s_weather_info.wind_x10 % 10U),
+					(unsigned)s_weather_info.aqi,
+					(unsigned)s_weather_info.code);
+			}
+			else
+			{
+				printf("Weather Shiyan: %dC %u%% hi/lo=%d/%d feel=%d wind=%u.%u code=%u\r\n",
+					(int)s_weather_info.temp,
+					(unsigned)s_weather_info.humi,
+					(int)s_weather_info.temp_max,
+					(int)s_weather_info.temp_min,
+					s_weather_info.apparent_valid ? (int)s_weather_info.apparent : (int)s_weather_info.temp,
+					(unsigned)(s_weather_info.wind_x10 / 10U),
+					(unsigned)(s_weather_info.wind_x10 % 10U),
+					(unsigned)s_weather_info.code);
+			}
+			if (!s_weather_info.aqi_valid && s_http_job == HTTP_JOB_AQI)
+				printf("AQI fetch failed (weather kept)\r\n");
+			strcpy(s_status_text, "WxOK");
+		}
+		else if (WiFiWeather_IsPlausible())
+		{
+			printf("Weather Shiyan: %dC %u%% (partial, AQI missing)\r\n",
+				(int)s_weather_info.temp, (unsigned)s_weather_info.humi);
+			s_weather_info.aqi_valid = 0U;
+			s_weather_info.pm25_valid = 0U;
+			strcpy(s_status_text, "WxOK");
+		}
+		else
+		{
+			uint16_t json_len;
+			uint8_t ready;
+
+			if (s_http_job == HTTP_JOB_WEATHER)
+			{
+				if (!s_weather_info.valid)
+					WiFiWeather_Parse(log_snap);
+				json_len = WiFiHttp_CopyPayload(log_snap, s_http_payload,
+					sizeof(s_http_payload));
+				ready = WiFiWeather_HttpResponseReady(log_snap);
+				printf("Weather fetch failed json=%u ready=%u\r\n",
+					(unsigned)json_len, (unsigned)ready);
+			}
+			else if (s_http_job == HTTP_JOB_AQI)
+			{
+				if (!s_weather_info.aqi_valid)
+					WiFiAqi_Parse(log_snap);
+				json_len = WiFiHttp_CopyPayload(log_snap, s_http_payload,
+					sizeof(s_http_payload));
+				ready = WiFiAqi_HttpResponseReady(log_snap);
+				printf("AQI fetch failed json=%u ready=%u\r\n",
+					(unsigned)json_len, (unsigned)ready);
+			}
+			else
+				printf("Weather fetch failed\r\n");
+
+			if (!WiFiWeather_IsPlausible())
+				s_weather_info.valid = 0U;
+			s_weather_info.aqi_valid = 0U;
+			s_weather_info.pm25_valid = 0U;
+			strcpy(s_status_text, "WxFail");
+		}
+		s_weather_next_ms = now + 1800000U;
+		s_wifi_state = WIFI_STATE_READY;
+		return;
+	}
+
+	site = WiFiHttp_CurrentSite();
+	if (site != NULL && site->host != NULL)
+	{
+		snprintf(snap, sizeof(snap), "time:%s", site->host);
+		tag = snap;
+	}
+	else
+		tag = "time";
+
+	WiFiHttp_LogRaw(tag, log_snap);
+	s_http_resp_len = 0U;
+
 	if (ok && s_beijing_time.valid && WiFiTime_IsPlausible())
 	{
 		WiFiTime_PrintSynced("HTTP");
@@ -464,21 +1207,19 @@ static void WiFiTime_HttpFinish(uint8_t ok)
 	else if (ok && s_beijing_time.valid)
 	{
 		WiFiTime_Invalidate();
-		ESP8266_RxSnapshot(snap, sizeof(snap));
 		printf("HTTP time rejected (invalid parse)\r\n");
-		printf("RX: %.160s\r\n", snap);
 		strcpy(s_status_text, "TimeFail");
 	}
 	else
 	{
-		ESP8266_RxSnapshot(snap, sizeof(snap));
 		printf("HTTP time failed\r\n");
-		printf("RX: %.320s\r\n", snap);
 		strcpy(s_status_text, "TimeFail");
 	}
 
 	s_wifi_state = WIFI_STATE_READY;
-	s_next_resync_ms = BSP_GetTickMs() + 60000U;
+	s_next_resync_ms = now + 60000U;
+	if (ok && WiFiTime_IsPlausible())
+		s_weather_pending = 1U;
 }
 
 static void WiFiTime_HttpFailStep(void)
@@ -503,12 +1244,51 @@ static void WiFiTime_HttpStart(void)
 
 	s_beijing_time.valid = 0;
 	s_http_busy = 1;
+	s_http_job = HTTP_JOB_TIME;
 	s_http_step = HTTP_ST_MUX;
 	s_http_site_idx = 0;
 	s_http_retry = 0;
 	s_http_last_rx_total = 0;
+	s_http_resp_len = 0U;
 	s_wifi_state = WIFI_STATE_SYNC_TIME;
 	strcpy(s_status_text, "HttpTime");
+
+	ESP8266_RxFlush();
+	WiFiTime_HttpAtSend("AT+CIPMUX=0");
+	s_http_deadline = BSP_GetTickMs() + 5000U;
+}
+
+static void WiFiAqi_HttpChainStart(void)
+{
+	s_http_busy = 1U;
+	s_http_job = HTTP_JOB_AQI;
+	s_http_step = HTTP_ST_MUX;
+	s_http_site_idx = 0U;
+	s_http_retry = 0U;
+	s_http_last_rx_total = 0U;
+	s_http_resp_len = 0U;
+	strcpy(s_status_text, "HttpAqi");
+
+	ESP8266_RxFlush();
+	WiFiTime_HttpAtSend("AT+CIPMUX=0");
+	s_http_deadline = BSP_GetTickMs() + 5000U;
+}
+
+static void WiFiWeather_HttpStart(void)
+{
+	if (s_http_busy)
+		return;
+
+	s_weather_info.aqi_valid = 0U;
+	s_http_busy = 1;
+	s_http_job = HTTP_JOB_WEATHER;
+	s_http_step = HTTP_ST_MUX;
+	s_http_site_idx = 0;
+	s_http_retry = 0;
+	s_http_last_rx_total = 0;
+	s_http_resp_len = 0U;
+	s_wifi_state = WIFI_STATE_SYNC_TIME;
+	strcpy(s_status_text, "HttpWx");
 
 	ESP8266_RxFlush();
 	WiFiTime_HttpAtSend("AT+CIPMUX=0");
@@ -565,9 +1345,16 @@ static void WiFiTime_HttpProcess(void)
 		}
 		else if (ESP8266_RxContains("ERROR") || ESP8266_RxContains("FAIL"))
 		{
+			char tag[48];
+
+			site = WiFiHttp_CurrentSite();
 			ESP8266_RxSnapshot(snap, sizeof(snap));
-			printf("CIPSTART fail %s\r\n", s_http_sites[s_http_site_idx].host);
-			printf("RX: %.80s\r\n", snap);
+			printf("CIPSTART fail %s\r\n", (site != NULL) ? site->host : "?");
+			if (site != NULL && site->host != NULL)
+				snprintf(tag, sizeof(tag), "cipstart:%s", site->host);
+			else
+				strcpy(tag, "cipstart");
+			WiFiHttp_LogRaw(tag, snap);
 			WiFiTime_HttpTryNextSite();
 		}
 		break;
@@ -575,11 +1362,16 @@ static void WiFiTime_HttpProcess(void)
 	case HTTP_ST_CIPSEND_CMD:
 		if (ESP8266_RxContains(">"))
 		{
-			site = &s_http_sites[s_http_site_idx];
+			site = WiFiHttp_CurrentSite();
+			if (site == NULL)
+			{
+				WiFiTime_HttpFailStep();
+				break;
+			}
 			s_http_last_rx_total = ESP8266_GetRxTotal();
 			ESP8266_SendBytes((const uint8_t *)site->req, site->req_len);
 			s_http_step = HTTP_ST_WAIT_RESP;
-			s_http_deadline = now + 15000U;
+			s_http_deadline = now + ((s_http_job == HTTP_JOB_TIME) ? 15000U : 25000U);
 		}
 		else if (ESP8266_RxContains("ERROR") || ESP8266_RxContains("FAIL"))
 		{
@@ -594,12 +1386,40 @@ static void WiFiTime_HttpProcess(void)
 		if (rx_total != s_http_last_rx_total)
 		{
 			s_http_last_rx_total = rx_total;
-			s_http_deadline = now + 3000U;
+			s_http_deadline = now + WiFiHttp_IdleMs(s_http_job);
 		}
 
 		ESP8266_RxSnapshot(snap, sizeof(snap));
-		if (WiFiTime_HttpResponseReady(snap))
+		if (s_http_job == HTTP_JOB_WEATHER)
 		{
+			if (WiFiWeather_HttpResponseReady(snap))
+			{
+				WiFiHttp_KeepResponse(snap);
+				WiFiWeather_Parse(snap);
+				if (WiFiWeather_IsPlausible())
+				{
+					s_http_step = HTTP_ST_CLOSE;
+					WiFiTime_HttpAtSend("AT+CIPCLOSE");
+					s_http_deadline = now + 5000U;
+					break;
+				}
+			}
+		}
+		else if (s_http_job == HTTP_JOB_AQI)
+		{
+			if (WiFiAqi_HttpResponseReady(snap))
+			{
+				WiFiHttp_KeepResponse(snap);
+				WiFiAqi_Parse(snap);
+				s_http_step = HTTP_ST_CLOSE;
+				WiFiTime_HttpAtSend("AT+CIPCLOSE");
+				s_http_deadline = now + 5000U;
+				break;
+			}
+		}
+		else if (WiFiTime_HttpResponseReady(snap))
+		{
+			WiFiHttp_KeepResponse(snap);
 			WiFiTime_TryParseHttp(snap);
 			if (WiFiTime_IsPlausible())
 			{
@@ -610,7 +1430,31 @@ static void WiFiTime_HttpProcess(void)
 			}
 		}
 		if (ESP8266_RxContains("CLOSED"))
-			WiFiTime_HttpTryNextSite();
+		{
+			if (s_http_job == HTTP_JOB_AQI && WiFiAqi_HttpResponseReady(snap))
+			{
+				WiFiHttp_KeepResponse(snap);
+				WiFiAqi_Parse(snap);
+				s_http_step = HTTP_ST_CLOSE;
+				WiFiTime_HttpAtSend("AT+CIPCLOSE");
+				s_http_deadline = now + 5000U;
+			}
+			else if (s_http_job == HTTP_JOB_WEATHER && WiFiWeather_HttpResponseReady(snap))
+			{
+				WiFiHttp_KeepResponse(snap);
+				WiFiWeather_Parse(snap);
+				if (WiFiWeather_IsPlausible())
+				{
+					s_http_step = HTTP_ST_CLOSE;
+					WiFiTime_HttpAtSend("AT+CIPCLOSE");
+					s_http_deadline = now + 5000U;
+				}
+				else
+					WiFiTime_HttpTryNextSite();
+			}
+			else
+				WiFiTime_HttpTryNextSite();
+		}
 		break;
 	}
 
@@ -635,7 +1479,19 @@ static void WiFiTime_HttpProcess(void)
 	case HTTP_ST_CLOSE:
 		if (ESP8266_RxContains("OK") || ESP8266_RxContains("CLOSED") ||
 		    ESP8266_RxContains("ERROR") || ESP8266_RxContains("FAIL"))
-			WiFiTime_HttpFinish(WiFiTime_IsPlausible() ? 1U : 0U);
+		{
+			if (s_http_job == HTTP_JOB_WEATHER && WiFiWeather_IsPlausible())
+			{
+				WiFiAqi_HttpChainStart();
+				break;
+			}
+			if (s_http_job == HTTP_JOB_AQI)
+				WiFiTime_HttpFinish(WiFiWeather_IsPlausible() ? 1U : 0U);
+			else if (s_http_job == HTTP_JOB_WEATHER)
+				WiFiTime_HttpFinish(0U);
+			else
+				WiFiTime_HttpFinish(WiFiTime_IsPlausible() ? 1U : 0U);
+		}
 		break;
 
 	default:
@@ -686,9 +1542,12 @@ static void WiFiManager_OnConnectDone(AtEngineResult result)
 void WiFiManager_Init(void)
 {
 	memset(&s_beijing_time, 0, sizeof(s_beijing_time));
+	memset(&s_weather_info, 0, sizeof(s_weather_info));
 	strcpy(s_status_text, "Init");
 	s_wifi_state = WIFI_STATE_BOOT;
 	s_next_resync_ms = 0;
+	s_weather_next_ms = 0;
+	s_weather_pending = 0;
 	s_last_second_ms = 0;
 	s_esp_alive = 0;
 	s_wifi_online = 0;
@@ -709,6 +1568,14 @@ void WiFiManager_Process(void)
 	AT_Engine_Process();
 	WiFiTime_HttpProcess();
 	WiFiManager_UpdateAliveFlag();
+
+	if (s_wifi_state == WIFI_STATE_READY && AT_Engine_IsIdle() && !s_http_busy &&
+		s_weather_pending)
+	{
+		s_weather_pending = 0U;
+		WiFiWeather_HttpStart();
+		return;
+	}
 
 	if (s_wifi_state == WIFI_STATE_BOOT && AT_Engine_IsIdle())
 	{
@@ -739,7 +1606,12 @@ void WiFiManager_Process(void)
 		else
 		{
 			if (s_wifi_online && !s_http_busy)
-				WiFiTime_HttpStart();
+			{
+				if ((int32_t)(BSP_GetTickMs() - s_weather_next_ms) >= 0)
+					WiFiWeather_HttpStart();
+				else
+					WiFiTime_HttpStart();
+			}
 			else if (!s_wifi_online)
 			{
 				s_wifi_state = WIFI_STATE_CONNECTING;
@@ -770,6 +1642,16 @@ uint8_t WiFiTime_IsValid(void)
 const BeijingTime *WiFiTime_Get(void)
 {
 	return &s_beijing_time;
+}
+
+uint8_t WiFiWeather_IsValid(void)
+{
+	return s_weather_info.valid;
+}
+
+const WiFiWeatherInfo *WiFiWeather_Get(void)
+{
+	return &s_weather_info;
 }
 
 void WiFiTime_GetDisplay(char *buf, uint16_t buf_size)
