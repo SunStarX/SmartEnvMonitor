@@ -3,7 +3,7 @@
  * partial buffer + 区域裁剪 flush
  */
 #include "lvgl.h"
-#include "./lcd/bsp_st7789.h"
+#include "./lcd/st7789/bsp_st7789.h"
 
 #define LVGL_HOR_RES   ST7789_WIDTH
 #define LVGL_VER_RES   ST7789_HEIGHT

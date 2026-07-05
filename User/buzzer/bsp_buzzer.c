@@ -17,7 +17,7 @@
  */
 
 #include "./buzzer/bsp_buzzer.h"
-#include "./SysTick/bsp_SysTick.h"
+#include "./core/systick/bsp_SysTick.h"
 
 #define BUZZER_GPIO_PORT    GPIOB
 #define BUZZER_GPIO_CLK     RCC_APB2Periph_GPIOB

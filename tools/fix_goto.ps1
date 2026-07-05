@@ -1,8 +1,8 @@
 #!/usr/bin/env pwsh
-# Verify and apply clangd navigation setup for STM32F103STD.
+# Verify and apply clangd navigation setup for SmartEnvMonitor.
 
-$Root = "E:\PROJ\STM32F103STD"
-$Workspace = Join-Path $Root "STM32F103STD.code-workspace"
+$Root = Split-Path -Parent $PSScriptRoot
+$Workspace = Join-Path $Root "SmartEnvMonitor.code-workspace"
 
 function Invoke-Cursor([string[]]$Args) {
     $cursor = (Get-Command cursor -ErrorAction SilentlyContinue).Source

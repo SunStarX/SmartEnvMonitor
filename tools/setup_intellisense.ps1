@@ -1,9 +1,9 @@
 #!/usr/bin/env pwsh
-# One-click IntelliSense setup for STM32F103STD in Cursor.
+# One-click IntelliSense setup for SmartEnvMonitor in Cursor.
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$Workspace = Join-Path $Root "STM32F103STD.code-workspace"
+$Workspace = Join-Path $Root "SmartEnvMonitor.code-workspace"
 
 Write-Host "==> Regenerating compile_commands.json ..."
 py -3 (Join-Path $Root "Tools\generate_compile_commands.py")

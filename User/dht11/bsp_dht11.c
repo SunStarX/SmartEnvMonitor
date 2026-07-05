@@ -1,5 +1,5 @@
 #include "./dht11/bsp_dht11.h"
-#include "./SysTick/bsp_SysTick.h"
+#include "./core/systick/bsp_SysTick.h"
 
 static void DHT11_GPIO_Config(void);
 static void DHT11_Mode_IPU(void);

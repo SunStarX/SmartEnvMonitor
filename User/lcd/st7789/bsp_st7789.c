@@ -9,9 +9,9 @@
  * 绘图流程: OpenWindow(CASET/RASET) -> RAMWR -> 写像素 -> EndWrite(CS↑)
  */
 
-#include "./lcd/bsp_st7789.h"
-#include "./lcd/bsp_lcd_spi.h"
-#include "./SysTick/bsp_SysTick.h"
+#include "./lcd/st7789/bsp_st7789.h"
+#include "./lcd/spi/bsp_lcd_spi.h"
+#include "./core/systick/bsp_SysTick.h"
 
 #define ST7789_RES_GPIO_PORT     GPIOC
 #define ST7789_RES_GPIO_PIN      GPIO_Pin_7

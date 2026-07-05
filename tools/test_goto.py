@@ -11,9 +11,9 @@ import time
 from pathlib import Path
 from queue import Empty, Queue
 
-ROOT = Path(r"E:\PROJ\STM32F103STD")
+ROOT = Path(__file__).resolve().parents[1]
 CLANGD = ROOT / "Tools/clangd/clangd_18.1.3/bin/clangd.exe"
-MAIN = ROOT / "User/main.c"
+MAIN = ROOT / "User/app/main.c"
 
 
 def read_messages(stream, out: Queue) -> None:

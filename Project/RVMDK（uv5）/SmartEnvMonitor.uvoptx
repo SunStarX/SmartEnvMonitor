@@ -22,7 +22,7 @@
   </DaveTm>
 
   <Target>
-    <TargetName>LCD</TargetName>
+    <TargetName>SmartEnvMonitor</TargetName>
     <ToolsetNumber>0x4</ToolsetNumber>
     <ToolsetName>ARM-ADS</ToolsetName>
     <TargetOption>

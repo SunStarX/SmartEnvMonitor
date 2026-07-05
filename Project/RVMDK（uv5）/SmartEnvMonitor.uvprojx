@@ -7,7 +7,7 @@
 
   <Targets>
     <Target>
-      <TargetName>LCD</TargetName>
+      <TargetName>SmartEnvMonitor</TargetName>
       <ToolsetNumber>0x4</ToolsetNumber>
       <ToolsetName>ARM-ADS</ToolsetName>
       <pCCUsed>5060750::V5.06 update 6 (build 750)::ARMCC</pCCUsed>
@@ -49,7 +49,7 @@
             <InvalidFlash>1</InvalidFlash>
           </TargetStatus>
           <OutputDirectory>..\..\Output\</OutputDirectory>
-          <OutputName>Template</OutputName>
+          <OutputName>SmartEnvMonitor</OutputName>
           <CreateExecutable>1</CreateExecutable>
           <CreateLib>0</CreateLib>
           <CreateHexFile>1</CreateHexFile>
@@ -338,7 +338,7 @@
               <MiscControls>--diag_suppress=188,546,111,68</MiscControls>
               <Define>STM32F10X_HD, USE_STDPERIPH_DRIVER, LV_CONF_INCLUDE_SIMPLE</Define>
               <Undefine></Undefine>
-              <IncludePath>..\..\Libraries\CMSIS;..\..\User;..\..\Libraries\FWlib\inc;..\..\User\FATFS;..\..\Middlewares\LVGL\lvgl-8.3.11;..\..\User\lvgl_port</IncludePath>
+              <IncludePath>..\..\Libraries\CMSIS;..\..\User;..\..\User\core;..\..\Libraries\FWlib\inc;..\..\Middlewares\LVGL\lvgl-8.3.11;..\..\User\lvgl_port</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -540,47 +540,52 @@
           </Files>
         </Group>
         <Group>
-          <GroupName>USER</GroupName>
+          <GroupName>APP</GroupName>
           <Files>
             <File>
               <FileName>main.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\User\main.c</FilePath>
+              <FilePath>..\..\User\app\main.c</FilePath>
             </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>CORE</GroupName>
+          <Files>
             <File>
               <FileName>stm32f10x_it.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\User\stm32f10x_it.c</FilePath>
+              <FilePath>..\..\User\core\stm32f10x_it.c</FilePath>
             </File>
+            <File>
+              <FileName>stm32f10x_conf.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\User\core\stm32f10x_conf.h</FilePath>
+            </File>
+            <File>
+              <FileName>bsp_SysTick.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\core\systick\bsp_SysTick.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>DRIVERS</GroupName>
+          <Files>
             <File>
               <FileName>bsp_lcd_spi.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\User\lcd\bsp_lcd_spi.c</FilePath>
+              <FilePath>..\..\User\lcd\spi\bsp_lcd_spi.c</FilePath>
             </File>
             <File>
               <FileName>bsp_st7789.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\User\lcd\bsp_st7789.c</FilePath>
-            </File>
-            <File>
-              <FileName>fonts.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\User\font\fonts.c</FilePath>
-            </File>
-            <File>
-              <FileName>ui_font_cn.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\User\font\ui_font_cn.c</FilePath>
+              <FilePath>..\..\User\lcd\st7789\bsp_st7789.c</FilePath>
             </File>
             <File>
               <FileName>bsp_usart.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\User\usart\bsp_usart.c</FilePath>
-            </File>
-            <File>
-              <FileName>bsp_sdio_sdcard.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\User\sdio\bsp_sdio_sdcard.c</FilePath>
             </File>
             <File>
               <FileName>bsp_led.c</FileName>
@@ -597,11 +602,11 @@
               <FileType>1</FileType>
               <FilePath>..\..\User\buzzer\bsp_buzzer.c</FilePath>
             </File>
-            <File>
-              <FileName>bsp_SysTick.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\User\SysTick\bsp_SysTick.c</FilePath>
-            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>WIFI</GroupName>
+          <Files>
             <File>
               <FileName>bsp_esp8266.c</FileName>
               <FileType>1</FileType>
@@ -616,31 +621,6 @@
               <FileName>wifi_manager.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\User\wifi\wifi_manager.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>Fatfs</GroupName>
-          <Files>
-            <File>
-              <FileName>diskio.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\User\FATFS\diskio.c</FilePath>
-            </File>
-            <File>
-              <FileName>ff.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\User\FATFS\ff.c</FilePath>
-            </File>
-            <File>
-              <FileName>ccsbcs.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\User\FATFS\option\ccsbcs.c</FilePath>
-            </File>
-            <File>
-              <FileName>syscall.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\User\FATFS\option\syscall.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1100,7 +1080,7 @@
           </Files>
         </Group>
         <Group>
-          <GroupName>LVGL_UI</GroupName>
+          <GroupName>UI</GroupName>
           <Files>
             <File>
               <FileName>ui_weather_icons.c</FileName>

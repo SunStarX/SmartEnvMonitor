@@ -2,9 +2,9 @@
 # Automate IntelliSense reset, window reload, and open jump-test files in Cursor.
 
 $ErrorActionPreference = "Stop"
-$Root = "E:\PROJ\STM32F103STD"
-$Workspace = Join-Path $Root "STM32F103STD.code-workspace"
-$MainFile = Join-Path $Root "User\main.c"
+$Root = Split-Path -Parent $PSScriptRoot
+$Workspace = Join-Path $Root "SmartEnvMonitor.code-workspace"
+$MainFile = Join-Path $Root "User\app\main.c"
 $DhtFile = Join-Path $Root "User\dht11\bsp_dht11.c"
 
 function Invoke-CursorUrl([string]$Url) {

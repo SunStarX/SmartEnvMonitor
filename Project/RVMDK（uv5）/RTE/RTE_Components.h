@@ -3,8 +3,8 @@
  * Auto generated Run-Time-Environment Component Configuration File
  *      *** Do not modify ! ***
  *
- * Project: 'BH-F103' 
- * Target:  '显示英文' 
+ * Project: 'SmartEnvMonitor'
+ * Target:  'SmartEnvMonitor'
  */
 
 #ifndef RTE_COMPONENTS_H

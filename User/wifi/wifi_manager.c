@@ -19,7 +19,7 @@ static uint8_t s_wifi_online;
 
 static char s_cwjap_cmd[64];
 
-/* ?? WiFi ????????? SNTP??SNTP ????????? WiFi ???? */
+/* WiFi 连接 AT 步骤表 (本模块无 SNTP，对时走 HTTP) */
 static AtCmdStep s_connect_steps[] =
 {
 	{ "AT",                 NULL,            NULL,           3000U, 3U },

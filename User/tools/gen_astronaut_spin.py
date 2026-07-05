@@ -4,7 +4,7 @@ import pathlib
 from PIL import Image, ImageSequence
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUT_INC = pathlib.Path(__file__).resolve().parent / "ui_astronaut_data.inc"
+OUT_INC = pathlib.Path(__file__).resolve().parent.parent / "legacy" / "ui_astronaut" / "ui_astronaut_data.inc"
 
 W = H = 48
 MAX_FRAMES = 8

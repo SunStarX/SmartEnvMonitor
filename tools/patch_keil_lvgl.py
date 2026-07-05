@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROJ = ROOT / "Project" / "RVMDK（uv5）" / "BH-F103.uvprojx"
+PROJ = ROOT / "Project" / "RVMDK（uv5）" / "SmartEnvMonitor.uvprojx"
 LVGL_SRC = ROOT / "Middlewares" / "LVGL" / "lvgl-8.3.11" / "src"
 
 SKIP_PARTS = {

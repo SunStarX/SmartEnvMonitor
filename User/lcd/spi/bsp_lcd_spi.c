@@ -5,7 +5,7 @@
  * SPI 寄存器: CR1(模式/分频) DR(数据) SR(TXE/RXNE/BSY)
  */
 
-#include "./lcd/bsp_lcd_spi.h"
+#include "./lcd/spi/bsp_lcd_spi.h"
 
 /* CS 当前是否为低 (一次命令/像素流进行中) */
 static uint8_t s_cs_active = 0;

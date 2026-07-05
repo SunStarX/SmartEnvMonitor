@@ -4,8 +4,8 @@ import pathlib
 
 from PIL import Image, ImageDraw
 
-OUT_C = pathlib.Path(__file__).resolve().parent / "ui_weather_icons.c"
-OUT_H = pathlib.Path(__file__).resolve().parent / "ui_weather_icons.h"
+OUT_C = pathlib.Path(__file__).resolve().parent.parent / "ui" / "ui_weather_icons.c"
+OUT_H = pathlib.Path(__file__).resolve().parent.parent / "ui" / "ui_weather_icons.h"
 W = H = 64
 SCALE = 4
 CK = (255, 0, 255)
