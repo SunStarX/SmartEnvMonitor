@@ -98,8 +98,8 @@ def patch_includes_and_defines(text: str) -> str:
     for inc in inc_add:
         if inc not in text:
             text = text.replace(
-                "<IncludePath>..\\..\\Libraries\\CMSIS;..\\..\\User;..\\..\\Libraries\\FWlib\\inc;..\\..\\User\\FATFS</IncludePath>",
-                "<IncludePath>..\\..\\Libraries\\CMSIS;..\\..\\User;..\\..\\Libraries\\FWlib\\inc;..\\..\\User\\FATFS;"
+                "<IncludePath>..\\..\\Libraries\\CMSIS;..\\..\\User;..\\..\\User\\core;..\\..\\Libraries\\FWlib\\inc;..\\..\\Middlewares\\LVGL\\lvgl-8.3.11;..\\..\\User\\lvgl_port</IncludePath>",
+                "<IncludePath>..\\..\\Libraries\\CMSIS;..\\..\\User;..\\..\\User\\core;..\\..\\Libraries\\FWlib\\inc;..\\..\\Middlewares\\LVGL\\lvgl-8.3.11;..\\..\\User\\lvgl_port;"
                 + inc
                 + "</IncludePath>",
                 1,

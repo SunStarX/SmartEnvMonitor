@@ -16,7 +16,7 @@
 
 #include "./dht11/bsp_dht11.h"
 
-#include "./wifi/bsp_esp8266.h"
+#include "./wifi/hal/bsp_esp8266.h"
 
 #include <stdio.h>
 

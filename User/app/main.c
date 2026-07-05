@@ -13,7 +13,7 @@
  *   ui             — 天气桌面界面
  *   dht11          — 室内温湿度
  *   wifi           — ESP8266 联网 / HTTP 对时 / Open-Meteo 天气
- *   led / buzzer   — 状态指示与开机提示音
+ *   led            — 状态指示
  */
 #include "stm32f10x.h"
 #include "lvgl.h"
@@ -25,9 +25,8 @@
 #include "./led/bsp_led.h"
 #include "./core/systick/bsp_SysTick.h"
 #include "./dht11/bsp_dht11.h"
-#include "./buzzer/bsp_buzzer.h"
 #include "./wifi/wifi_manager.h"
-#include "./wifi/bsp_esp8266.h"
+#include "./wifi/hal/bsp_esp8266.h"
 #include <stdio.h>
 
 /** @brief 打印复位原因，便于排查异常重启 */
@@ -103,7 +102,6 @@ static void App_HardwareInit(void)
 
 	LED_GPIO_Config();
 	DHT11_Init();
-	Buzzer_Init();
 	App_TIM2_Init();
 	WiFiManager_Init();
 
@@ -116,7 +114,6 @@ int main(void)
 
 	printf("LVGL weather dashboard start\r\n");
 	ui_desktop_tv_create();
-	Buzzer_PlayTwinkle();
 
 	/* 主循环: WiFi 状态机 + 本地时钟 + LVGL 刷新 + UI 业务 */
 	while (1)

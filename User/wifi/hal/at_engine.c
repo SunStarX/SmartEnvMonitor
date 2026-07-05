@@ -1,5 +1,5 @@
-#include "./wifi/at_engine.h"
-#include "./wifi/bsp_esp8266.h"
+#include "./wifi/hal/at_engine.h"
+#include "./wifi/hal/bsp_esp8266.h"
 #include <stdio.h>
 #include <string.h>
 

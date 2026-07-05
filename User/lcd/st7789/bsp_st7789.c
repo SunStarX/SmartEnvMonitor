@@ -25,10 +25,6 @@ uint16_t LCD_X_LENGTH = ST7789_WIDTH;
 uint16_t LCD_Y_LENGTH = ST7789_HEIGHT;
 uint8_t LCD_SCAN_MODE = 6;
 
-static sFONT *s_font = &Font8x16;
-static uint16_t s_text_color = BLACK;
-static uint16_t s_back_color = WHITE;
-
 static void ST7789_GPIO_Init(void);
 static void ST7789_RegisterInit(void);
 static void ST7789_SetAddressWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
@@ -225,70 +221,10 @@ void ST7789_FillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t co
 	LCD_SPI_FillSolidRGB565((uint32_t)w * h, color);
 }
 
-/** 用当前背景色清区域 */
-void ST7789_Clear(uint16_t x, uint16_t y, uint16_t w, uint16_t h)
-{
-	ST7789_FillRect(x, y, w, h, s_back_color);
-}
-
 /** 写入 count 个 RGB565 像素 (需已 StartPixelWrite) */
 void ST7789_WritePixels(const uint16_t *pixels, uint32_t count)
 {
 	LCD_SPI_WritePixelsRGB565(pixels, count);
-}
-
-/** 画矩形: filled=1 实心, 0 空心 (4 条边) */
-void ST7789_DrawRectangle(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t filled)
-{
-	if (filled)
-		ST7789_FillRect(x, y, w, h, s_text_color);
-	else
-	{
-		ST7789_FillRect(x, y, w, 1, s_text_color);
-		ST7789_FillRect(x, (uint16_t)(y + h - 1), w, 1, s_text_color);
-		ST7789_FillRect(x, y, 1, h, s_text_color);
-		ST7789_FillRect((uint16_t)(x + w - 1), y, 1, h, s_text_color);
-	}
-}
-
-/**
- * @brief  显示单个 ASCII 字符 (按当前字体逐行写像素)
- */
-void ST7789_DispChar_EN(uint16_t x, uint16_t y, char c)
-{
-	uint8_t fontLength;
-	uint16_t idx;
-	uint8_t *pfont;
-	uint16_t rowBuf[16];
-	uint16_t row;
-	uint16_t col;
-
-	if (c < ' ' || c > '~')
-		return;
-
-	idx = (uint16_t)(c - ' ');
-	fontLength = (uint8_t)((s_font->Width * s_font->Height) / 8);
-	pfont = (uint8_t *)&s_font->table[idx * fontLength];
-
-	ST7789_OpenWindow(x, y, s_font->Width, s_font->Height);
-	ST7789_StartPixelWrite();
-
-	for (row = 0; row < s_font->Height; row++)
-	{
-		for (col = 0; col < s_font->Width; col++)
-		{
-			uint16_t pix = (uint16_t)(row * s_font->Width + col);
-			uint8_t byteIndex = (uint8_t)(pix / 8);
-			uint8_t bitIndex = (uint8_t)(pix % 8);
-
-			if (pfont[byteIndex] & (0x80 >> bitIndex))
-				rowBuf[col] = s_text_color;
-			else
-				rowBuf[col] = s_back_color;
-		}
-		ST7789_WritePixels(rowBuf, s_font->Width);
-	}
-	ST7789_EndWrite();
 }
 
 /** 完整初始化: SPI + 复位 + 寄存器 + 默认方向 */
@@ -299,36 +235,4 @@ void ST7789_Init(void)
 	ST7789_Reset();
 	ST7789_RegisterInit();
 	ST7789_SetOrientation(LCD_SCAN_MODE);
-}
-
-void LCD_SetFont(sFONT *fonts)
-{
-	s_font = fonts;
-}
-
-sFONT *LCD_GetFont(void)
-{
-	return s_font;
-}
-
-void LCD_SetColors(uint16_t textColor, uint16_t backColor)
-{
-	s_text_color = textColor;
-	s_back_color = backColor;
-}
-
-void LCD_GetColors(uint16_t *textColor, uint16_t *backColor)
-{
-	*textColor = s_text_color;
-	*backColor = s_back_color;
-}
-
-void LCD_SetBackColor(uint16_t color)
-{
-	s_back_color = color;
-}
-
-void LCD_SetTextColor(uint16_t color)
-{
-	s_text_color = color;
 }

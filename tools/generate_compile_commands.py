@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,21 +12,16 @@ INCLUDE_DIRS = [
     "Libraries/CMSIS",
     "Libraries/FWlib/inc",
     "User",
-    "User/FATFS",
+    "User/core",
     "User/lcd",
-    "User/usart",
-    "User/led",
-    "User/SysTick",
-    "User/dht11",
-    "User/buzzer",
-    "User/font",
-    "User/sdio",
-    "User/tjpgd/src",
+    "User/lvgl_port",
+    "Middlewares/LVGL/lvgl-8.3.11",
 ]
 
 DEFINES = [
     "STM32F10X_HD",
     "USE_STDPERIPH_DRIVER",
+    "LV_CONF_INCLUDE_SIMPLE",
 ]
 
 SOURCE_GLOBS = [

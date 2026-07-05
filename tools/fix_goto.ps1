@@ -38,7 +38,7 @@ Invoke-CursorUrl "vscode://vscode.executeCommand/clangd.restart"
 Start-Sleep -Seconds 2
 Invoke-CursorUrl "vscode://vscode.executeCommand/workbench.action.reloadWindow"
 Start-Sleep -Seconds 8
-Invoke-Cursor @("-r", "-g", "$Root\User\main.c:284", $Workspace)
+Invoke-Cursor @("-r", "-g", "$Root\User\app\main.c:98", $Workspace)
 
 Write-Host ""
 Write-Host "ALL PASS: backend verified; Cursor reloaded with clangd only."

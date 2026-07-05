@@ -30,20 +30,9 @@ void ST7789_Init(void);
 void ST7789_Reset(void);
 void ST7789_SetOrientation(uint8_t option);
 void ST7789_OpenWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
-void ST7789_Clear(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
 void ST7789_FillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color);
 void ST7789_WritePixels(const uint16_t *pixels, uint32_t count);
 void ST7789_StartPixelWrite(void);
 void ST7789_EndWrite(void);
-void ST7789_DrawRectangle(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t filled);
-void ST7789_DispChar_EN(uint16_t x, uint16_t y, char c);
-
-/** 前景/背景色与字体 (绘图 API 共用) */
-void LCD_SetFont(sFONT *fonts);
-sFONT *LCD_GetFont(void);
-void LCD_SetBackColor(uint16_t color);
-void LCD_SetTextColor(uint16_t color);
-void LCD_SetColors(uint16_t textColor, uint16_t backColor);
-void LCD_GetColors(uint16_t *textColor, uint16_t *backColor);
 
 #endif

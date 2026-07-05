@@ -8,15 +8,8 @@
 -ILibraries/CMSIS
 -ILibraries/FWlib/inc
 -IUser
--IUser/FATFS
+-IUser/core
 -IUser/lcd
 -IUser/lvgl_port
 -IUser/ui
 -IMiddlewares/LVGL/lvgl-8.3.11
--IUser/usart
--IUser/led
--IUser/SysTick
--IUser/dht11
--IUser/font
--IUser/sdio
--IUser/tjpgd/src

@@ -478,11 +478,6 @@
               <FilePath>..\..\Libraries\FWlib\src\stm32f10x_flash.c</FilePath>
             </File>
             <File>
-              <FileName>stm32f10x_fsmc.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\FWlib\src\stm32f10x_fsmc.c</FilePath>
-            </File>
-            <File>
               <FileName>stm32f10x_gpio.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\Libraries\FWlib\src\stm32f10x_gpio.c</FilePath>
@@ -511,11 +506,6 @@
               <FileName>stm32f10x_rtc.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\Libraries\FWlib\src\stm32f10x_rtc.c</FilePath>
-            </File>
-            <File>
-              <FileName>stm32f10x_sdio.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\FWlib\src\stm32f10x_sdio.c</FilePath>
             </File>
             <File>
               <FileName>stm32f10x_spi.c</FileName>
@@ -597,30 +587,55 @@
               <FileType>1</FileType>
               <FilePath>..\..\User\dht11\bsp_dht11.c</FilePath>
             </File>
-            <File>
-              <FileName>bsp_buzzer.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\User\buzzer\bsp_buzzer.c</FilePath>
-            </File>
           </Files>
         </Group>
         <Group>
-          <GroupName>WIFI</GroupName>
+          <GroupName>WIFI_HAL</GroupName>
           <Files>
             <File>
               <FileName>bsp_esp8266.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\User\wifi\bsp_esp8266.c</FilePath>
+              <FilePath>..\..\User\wifi\hal\bsp_esp8266.c</FilePath>
             </File>
             <File>
               <FileName>at_engine.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\User\wifi\at_engine.c</FilePath>
+              <FilePath>..\..\User\wifi\hal\at_engine.c</FilePath>
             </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>WIFI_PROTOCOL</GroupName>
+          <Files>
+            <File>
+              <FileName>wifi_http.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\wifi\protocol\wifi_http.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>WIFI_SERVICE</GroupName>
+          <Files>
+            <File>
+              <FileName>wifi_time.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\wifi\service\wifi_time.c</FilePath>
+            </File>
+            <File>
+              <FileName>wifi_weather.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\wifi\service\wifi_weather.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>WIFI_APP</GroupName>
+          <Files>
             <File>
               <FileName>wifi_manager.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\User\wifi\wifi_manager.c</FilePath>
+              <FilePath>..\..\User\wifi\app\wifi_manager.c</FilePath>
             </File>
           </Files>
         </Group>

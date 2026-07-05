@@ -54,11 +54,10 @@ SmartEnvMonitor/
 │   ├── app/                 # 入口 main.c
 │   ├── core/                # 中断、配置、SysTick
 │   ├── lcd/                 # 显示驱动 (spi/ st7789/)
-│   ├── led/ usart/ dht11/ buzzer/
+│   ├── led/ usart/ dht11/
 │   ├── wifi/                # ESP8266 + 天气 HTTP
 │   ├── ui/ lvgl_port/
-│   ├── tools/               # 资源生成脚本
-│   └── legacy/              # 旧代码归档
+│   └── tools/               # 资源生成脚本
 ├── Libraries/               # CMSIS + STM32 标准库
 ├── Middlewares/LVGL/        # LVGL 8.3.11
 ├── Project/RVMDK（uv5）/     # SmartEnvMonitor.uvprojx
