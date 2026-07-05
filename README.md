@@ -1,0 +1,2 @@
+# SmartEnvMonitor
+室内环境检测以及室外环境获取，通过STM32+ESP8266的AT指令来实现，室内温湿度使用DHT1来采集
